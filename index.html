@@ -13,8 +13,8 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <style>
-  html,body{margin:0;height:100%;background:#4ec0ca;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
-  #game{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;image-rendering:pixelated}
+  html,body{margin:0;height:100%;background:linear-gradient(#4ec0ca 0 60%,#ded895 60%);overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+  #game{position:fixed;left:0;top:0;width:100vw;height:100vh;height:100lvh;display:block;touch-action:none;image-rendering:pixelated}
   #mute{position:fixed;top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));width:44px;height:44px;border-radius:10px;border:3px solid #543847;background:#ded895;color:#543847;font:900 20px/1 "Arial Black",Impact,sans-serif;display:grid;place-items:center;padding:0;box-shadow:0 3px 0 #543847;touch-action:manipulation}
   #mute:active{transform:translateY(2px);box-shadow:0 1px 0 #543847}
   #mute svg{width:24px;height:24px;fill:#543847;stroke:#543847}
@@ -76,6 +76,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const AU = (() => {
   let ctx = null, started = false, musicGain, sfxGain, src = null, keep = null;
   const buf = {}, prefs = { music: store.get('music', true) };
+  const VOL = { coin: 0.3 };   // per-sound volume (1 = full)
   const MV = 0.32, SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
   async function load(name, url) {
     try {
@@ -116,7 +117,7 @@ const AU = (() => {
   }
   function play(name) {
     if (!ctx) return;
-    if (buf[name]) { const s = ctx.createBufferSource(); s.buffer = buf[name]; s.connect(sfxGain); s.start(); if (name === 'fall') duck(1800); }
+    if (buf[name]) { const s = ctx.createBufferSource(); s.buffer = buf[name]; const vg = ctx.createGain(); vg.gain.value = VOL[name] === undefined ? 1 : VOL[name]; s.connect(vg); vg.connect(sfxGain); s.start(); if (name === 'fall') duck(1800); }
     else if (name === 'flap') tone(380, 0.09, 'sine', 0.06, 1.8);
     else if (name === 'hit') { tone(160, 0.18, 'square', 0.07, 0.5); }
   }
@@ -137,7 +138,7 @@ muteBtn.addEventListener('pointerdown', e => e.stopPropagation());
 muteBtn.addEventListener('click', e => { e.stopPropagation(); AU.setMusic(!AU.prefs.music); muteBtn.setAttribute('aria-pressed', AU.prefs.music); });
 
 /* ---------- assets ---------- */
-const IMGS = { bg: 'bg.png', pipe: 'pipe.png', base: 'base.png', head: 'head.png', tophat: 'tophat.png' };
+const IMGS = { bg: 'bg.png', pipe: 'pipe.png', base: 'base.png', head: 'head.png', tophat: 'tophat.png', hat_crown: 'hat_crown.png', hat_prop: 'hat_prop.png', hat_party: 'hat_party.png', hat_patch: 'hat_patch.png' };
 const img = {};
 let loaded = 0;
 for (const k in IMGS) { const im = new Image(); im.onload = () => { loaded++; if (k === 'bg') skyColor(); }; im.src = IMGS[k]; img[k] = im; }
@@ -156,13 +157,15 @@ function hbWorld() {
 }
 function hbExt() { let top = 1e9, bot = -1e9; for (const c of hbWorld()) { top = Math.min(top, c.y - c.r); bot = Math.max(bot, c.y + c.r); } return { top: top - g.y, bot: bot - g.y }; }
 const cv = document.getElementById('game'), cx = cv.getContext('2d');
-let H = 512, GROUND = 400, SC = 1;
+let H = 512, GROUND = 400, SC = 1, SAT = 0;
+function safeTop() { const e = document.createElement('div'); e.style.cssText = 'position:fixed;top:0;height:env(safe-area-inset-top,0px);visibility:hidden'; document.body.appendChild(e); const h = e.getBoundingClientRect().height; e.remove(); return h / ((cv.clientWidth || innerWidth) / W); }
 function fit() {
-  const d = Math.min(3, window.devicePixelRatio || 1), cw = innerWidth, ch = innerHeight;
+  const d = Math.min(3, window.devicePixelRatio || 1), cw = cv.clientWidth || innerWidth, ch = cv.clientHeight || innerHeight;
+  SAT = safeTop();
   cv.width = Math.round(cw * d); cv.height = Math.round(ch * d);
   SC = cv.width / W; H = cv.height / SC; GROUND = H - BASE_H;
 }
-addEventListener('resize', fit); fit();
+addEventListener('resize', fit); addEventListener('orientationchange', () => setTimeout(fit, 200)); fit();
 
 const g = {
   state: 'ready', score: 0, coins: 0, wallet: store.get('coins', 0), best: store.get('best', 0),
@@ -266,39 +269,34 @@ function step() {
 const INK = '#2b1d2e';
 const HAT = { x: -2, y: -17 };      // where hats sit on the head
 const EYE = { x: 14.5, y: 1 };      // where glasses sit
-function drawProp(c, t, boost) {
-  c.save(); c.translate(HAT.x, HAT.y); c.rotate(0.1);
-  // visor (green, points toward the face)
-  c.fillStyle = '#0e8a3a'; c.strokeStyle = INK; c.lineWidth = 1.4;
-  c.beginPath(); c.moveTo(4, -1); c.quadraticCurveTo(22, -2, 29, 4); c.quadraticCurveTo(20, 8, 2, 4); c.closePath(); c.fill(); c.stroke();
-  // dome with panels
-  c.save(); c.beginPath(); c.moveTo(-16, 3); c.bezierCurveTo(-17, -20, 15, -22, 17, 3); c.closePath(); c.clip();
-  c.fillStyle = '#2b62d9'; c.fillRect(-20, -26, 14, 34);
-  c.fillStyle = '#e8312a'; c.fillRect(-7, -26, 12, 34);
-  c.fillStyle = '#ffd23d'; c.fillRect(4, -26, 16, 34);
-  c.fillStyle = 'rgba(255,255,255,.22)'; c.fillRect(-13, -24, 4, 20);
-  c.strokeStyle = 'rgba(40,20,40,.55)'; c.lineWidth = 1; c.beginPath(); c.moveTo(-7, -22); c.lineTo(-7, 3); c.moveTo(4, -22); c.lineTo(4, 3); c.stroke();
+// real photos of the hats, drawn with the bottom-centre on the head. ax/ay = where that point sits on the head.
+function photo(c, im, w, ax, ay, rot) {
+  const h = w * im.height / im.width;
+  c.save(); c.translate(ax, ay); c.rotate(rot);
+  c.drawImage(im, -w / 2, -h, w, h);
   c.restore();
-  c.strokeStyle = INK; c.lineWidth = 1.4; c.beginPath(); c.moveTo(-16, 3); c.bezierCurveTo(-17, -20, 15, -22, 17, 3); c.stroke();
-  c.fillStyle = '#0e8a3a'; c.beginPath(); c.ellipse(0, 2.5, 17, 3.2, 0, 0, 6.283); c.fill(); c.stroke();
-  // propeller: a stem and two blades that swing round and foreshorten as they spin
-  c.translate(0, -17);
-  c.fillStyle = '#e8312a'; c.fillRect(-1.2, -1, 2.4, 3);
+}
+// the propeller is drawn live so it can spin: two blades that swing round and foreshorten
+function blades(c, t, boost, x, y) {
+  c.save(); c.translate(x, y);
   const a = t * 26 * boost;
   const blade = (ang, col, ghost) => {
-    const w = Math.cos(ang) * 17, z = Math.sin(ang);
-    c.globalAlpha = ghost ? 0.28 : 1;
-    c.fillStyle = col; c.strokeStyle = INK; c.lineWidth = 1.1;
-    const x2 = w, th = 2.2 + Math.abs(z) * 1.2;
-    c.beginPath(); c.moveTo(0, -th / 2 - 1); c.lineTo(x2, -th / 2 - 1 - z * 1.8); c.lineTo(x2, th / 2 - 1 - z * 1.8); c.lineTo(0, th / 2 - 1); c.closePath(); c.fill(); if (!ghost) c.stroke();
+    const w = Math.cos(ang) * 17, z = Math.sin(ang), th = 2.2 + Math.abs(z) * 1.2;
+    c.globalAlpha = ghost ? 0.28 : 1; c.fillStyle = col; c.strokeStyle = INK; c.lineWidth = 1.1;
+    c.beginPath(); c.moveTo(0, -th / 2 - 1); c.lineTo(w, -th / 2 - 1 - z * 1.8); c.lineTo(w, th / 2 - 1 - z * 1.8); c.lineTo(0, th / 2 - 1); c.closePath(); c.fill(); if (!ghost) c.stroke();
     c.globalAlpha = 1;
   };
-  // motion blur ghosts, then the two blades (the one nearer the viewer is drawn last)
-  blade(a - 0.55, '#2b62d9', true); blade(a - 0.55 + Math.PI, '#ffd23d', true);
-  const front = Math.sin(a) > 0;
-  if (front) { blade(a + Math.PI, '#ffd23d'); blade(a, '#2b62d9'); } else { blade(a, '#2b62d9'); blade(a + Math.PI, '#ffd23d'); }
+  blade(a - 0.55, '#35b6f0', true); blade(a - 0.55 + Math.PI, '#35b6f0', true);
+  if (Math.sin(a) > 0) { blade(a + Math.PI, '#35b6f0'); blade(a, '#35b6f0'); } else { blade(a, '#35b6f0'); blade(a + Math.PI, '#35b6f0'); }
   c.fillStyle = '#ffd23d'; c.strokeStyle = INK; c.lineWidth = 1.1; c.beginPath(); c.arc(0, -1.2, 2, 0, 6.283); c.fill(); c.stroke();
   c.restore();
+}
+function drawProp(c, t, boost) {
+  const w = 44, h = w * img.hat_prop.height / img.hat_prop.width, ax = -3, ay = -9, rot = 0.08;
+  photo(c, img.hat_prop, w, ax, ay, rot);
+  // stem position on the photo (30% across, 4% down), carried through the same rotation
+  const lx = -w / 2 + 0.30 * w, ly = -h + 0.04 * h, cs = Math.cos(rot), sn = Math.sin(rot);
+  blades(c, t, boost, ax + lx * cs - ly * sn, ay + lx * sn + ly * cs);
 }
 function drawTop(c) {
   c.save(); c.translate(HAT.x, HAT.y + 3); c.rotate(0.08);
@@ -306,41 +304,15 @@ function drawTop(c) {
   c.drawImage(img.tophat, -w / 2, -h + 4, w, h);
   c.restore();
 }
-function drawParty(c) {
-  c.save(); c.translate(HAT.x + 1, HAT.y + 3); c.rotate(0.14);
-  c.beginPath(); c.moveTo(-12, 0); c.lineTo(0, -33); c.lineTo(12, 0); c.closePath();
-  c.fillStyle = '#ff5fa2'; c.fill();
-  c.save(); c.clip();
-  c.fillStyle = '#3dd6f5';
-  for (let i = -3; i < 4; i++) { c.beginPath(); c.moveTo(-14 + i * 9, 2); c.lineTo(-6 + i * 9, 2); c.lineTo(10 + i * 4.5, -34); c.lineTo(2 + i * 4.5, -34); c.fill(); }
-  c.fillStyle = '#ffd23d'; for (const [x, y] of [[-3, -9], [4, -15], [-2, -22], [3, -4]]) { c.beginPath(); c.arc(x, y, 1.6, 0, 6.283); c.fill(); }
-  c.restore();
-  c.strokeStyle = INK; c.lineWidth = 1.4; c.beginPath(); c.moveTo(-12, 0); c.lineTo(0, -33); c.lineTo(12, 0); c.closePath(); c.stroke();
-  c.fillStyle = '#ffd23d'; c.beginPath(); c.arc(0, -33, 4, 0, 6.283); c.fill(); c.stroke();
-  c.restore();
+function drawParty(c) { photo(c, img.hat_party, 26, -1, -12, 0.14); }
+function drawCrown(c) { photo(c, img.hat_crown, 30, -2, -14, 0.06); }
+function drawShades(c) {                                   // the eye patch (item id stays "shades" so earlier purchases still count)
+  const im = img.hat_patch, w = 20, h = w * im.height / im.width;
+  c.drawImage(im, EYE.x + 1 - w * PATCH.x, EYE.y + 1 - h * PATCH.y, w, h);   // patch sits over the eye, strap runs back toward the ear
 }
-function drawCrown(c, t) {
-  c.save(); c.translate(HAT.x, HAT.y + 2); c.rotate(0.06);
-  c.beginPath(); c.moveTo(-15, 2); c.lineTo(-17, -17); c.lineTo(-8, -9); c.lineTo(0, -21); c.lineTo(8, -9); c.lineTo(17, -17); c.lineTo(15, 2); c.closePath();
-  const gr = c.createLinearGradient(0, -21, 0, 2); gr.addColorStop(0, '#fff2a0'); gr.addColorStop(0.5, '#ffd23d'); gr.addColorStop(1, '#d99a00');
-  c.fillStyle = gr; c.fill(); c.strokeStyle = INK; c.lineWidth = 1.4; c.stroke();
-  c.fillStyle = '#e8312a'; c.beginPath(); c.arc(0, -4, 2.6, 0, 6.283); c.fill();
-  c.fillStyle = '#2b62d9'; c.beginPath(); c.arc(-9, -3, 1.7, 0, 6.283); c.arc(9, -3, 1.7, 0, 6.283); c.fill();
-  const tw = 0.5 + 0.5 * Math.sin(t * 7);
-  c.globalAlpha = tw; c.fillStyle = '#fff'; c.fillRect(-1, -25, 2, 6); c.fillRect(-4, -22.5, 8, 1.6); c.globalAlpha = 1;
-  c.restore();
-}
-function drawShades(c) {
-  c.save(); c.translate(EYE.x - 1, EYE.y); c.scale(0.8, 0.8);
-  c.strokeStyle = INK; c.lineWidth = 1.6; c.lineCap = 'round';
-  c.beginPath(); c.moveTo(-3, -1); c.lineTo(-17, -3); c.stroke();           // arm back to the ear
-  c.fillStyle = '#16121c';
-  c.beginPath(); c.moveTo(-4.5, -4.5); c.lineTo(7.5, -4.5); c.quadraticCurveTo(8.5, 3.5, 3, 6); c.quadraticCurveTo(-4, 6.5, -4.5, -4.5); c.closePath(); c.fill(); c.stroke();
-  c.fillStyle = 'rgba(120,220,255,.55)'; c.beginPath(); c.moveTo(-2.5, -3); c.lineTo(2, -3); c.lineTo(-1.5, 2.5); c.lineTo(-3, 2.5); c.closePath(); c.fill();
-  c.restore();
-}
+const PATCH = { x: 0.645, y: 0.684 };
 const ITEMS = [
-  { id: 'shades', name: 'Shades', slot: 'face', price: 10, draw: drawShades },
+  { id: 'shades', name: 'Eye Patch', slot: 'face', price: 10, draw: drawShades },
   { id: 'party', name: 'Party Hat', slot: 'hat', price: 15, draw: drawParty },
   { id: 'top', name: 'Top Hat', slot: 'hat', price: 25, draw: drawTop },
   { id: 'prop', name: 'Propeller Cap', slot: 'hat', price: 40, draw: drawProp },
@@ -380,7 +352,7 @@ function draw() {
   cx.translate(shx, shy);
   cx.imageSmoothingEnabled = false;
   cx.fillStyle = sky; cx.fillRect(-10, -10, W + 20, H + 20);
-  if (loaded < 5) return;
+  if (loaded < Object.keys(IMGS).length) return;
   // sky: the original 288x512 background, bottom aligned
   const by = H - 512;
   cx.drawImage(img.bg, 0, by, 288, 512);
@@ -413,8 +385,8 @@ function draw() {
   cx.globalAlpha = 1;
   if (window.__hb) { cx.strokeStyle = '#f0f'; cx.lineWidth = 1; for (const c of hbWorld()) { cx.beginPath(); cx.arc(c.x, c.y, c.r, 0, 6.283); cx.stroke(); } }
   // HUD
-  if (g.state === 'play' || g.state === 'dead') outline(String(g.score), W / 2, 74, 40);
-  if (g.state !== 'ready') { drawCoin(22, 24, 0.1, false); outline(String(g.coins), 40, 31, 18); }
+  if (g.state === 'play' || g.state === 'dead') outline(String(g.score), W / 2, 74 + SAT, 40);
+  if (g.state !== 'ready') { drawCoin(22, 24 + SAT, 0.1, false); outline(String(g.coins), 40, 31 + SAT, 18); }
   if (g.state === 'ready') {
     outline('FLAPPY', W / 2, 108, 40, '#ffb338'); outline('GAVIN', W / 2, 148, 40, '#ffb338');
     outline('Tap to flap', W / 2, GROUND * 0.45 + 74, 20);
