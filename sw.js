@@ -1,4 +1,4 @@
-const V='flappy-gavin-v7';
+const V='flappy-gavin-v8';
 const FILES=['./','./index.html','./manifest.webmanifest','./bg.png','./pipe.png','./base.png','./head.png','./tophat.png','./hat_crown.png','./hat_prop.png','./hat_party.png','./hat_patch.png','./audio/music.mp3','./audio/fall.mp3','./audio/whistle.mp3','./icons/icon-192.png','./icons/icon-512.png','./icons/apple-touch-icon.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V).map(x=>caches.delete(x)))).then(()=>self.clients.claim()));});
